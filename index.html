@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#081426">
+<title>JARVIS ROCKET ARENA</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07111f;color:#eef6ff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;touch-action:none}
+#app{height:100dvh;display:flex;flex-direction:column;background:radial-gradient(circle at 50% 0,#17345b,#07111f 65%)}
+header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;gap:8px}
+.logo{font-weight:900;letter-spacing:1.5px;font-size:15px}.logo span{color:#54c7ff}
+#score{font-weight:900;font-size:22px;background:#0d2038;border:1px solid #2c5278;border-radius:12px;padding:5px 16px;font-variant-numeric:tabular-nums}
+#status{font-size:11px;color:#a8c4df;text-align:right}
+main{position:relative;flex:1;min-height:0;padding:4px 10px 8px}
+canvas{display:block;width:100%;height:100%;border-radius:16px;border:1px solid #31577c;background:#0b563c;box-shadow:0 12px 40px #0008}
+#overlay{position:absolute;inset:4px 10px 8px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:#061426cc;text-align:center;padding:20px;z-index:5;pointer-events:auto}
+#start{position:relative;z-index:6;pointer-events:auto;cursor:pointer;touch-action:manipulation}
+.panel{max-width:430px}.panel h1{font-size:clamp(25px,6vw,42px);margin:0 0 8px}.panel p{color:#c3d8eb;line-height:1.45;margin:8px 0 18px}
+button{border:0;border-radius:13px;padding:12px 18px;font-weight:800;color:#061426;background:linear-gradient(135deg,#62d4ff,#a0f2ff);font-size:15px}
+button.secondary{background:#18324e;color:#eaf6ff;border:1px solid #3c668c}
+#controls{display:flex;justify-content:space-between;align-items:center;padding:5px 14px 14px;gap:12px}
+.pad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,42px);gap:5px}
+.ctrl{background:#15304b;color:#eaf6ff;border:1px solid #3b6489;border-radius:12px;font-size:12px;padding:4px;touch-action:none;user-select:none}
+.ctrl.active{background:#28628c}
+#steer{grid-column:2;grid-row:1}.left{grid-column:1;grid-row:2}.right{grid-column:3;grid-row:2}
+.actions{display:flex;gap:8px;align-items:center}
+.actions .ctrl{width:62px;height:62px;border-radius:50%;font-size:11px;font-weight:900}
+#boost{background:#7a4b12;border-color:#d99a36;color:#fff0c7}#jump{background:#124d73;border-color:#4cb8ed}
+footer{text-align:center;color:#8daac4;font-size:10px;padding:0 8px 7px}
+@media(min-width:800px){#controls{max-width:900px;width:100%;margin:auto}.pad{grid-template-columns:repeat(3,58px);grid-template-rows:repeat(2,48px)}.actions .ctrl{width:72px;height:72px}}
+</style>
+</head>
+<body>
+<div id="app">
+<header><div class="logo">JARVIS <span>ROCKET ARENA</span></div><div id="score">0 — 0</div><div id="status">PROTOTIPO · 1V1<br>PRIMERA A 3 GOLES</div></header>
+<main><canvas id="game"></canvas><div id="overlay"><div class="panel"><h1>JARVIS <span style="color:#58ceff">ROCKET ARENA</span></h1><p>Un primer prototipo jugable de fútbol con coches. Conduce, salta y usa el turbo para marcar.</p><button id="start">EMPEZAR PARTIDO</button><p style="font-size:12px;margin-bottom:0">Controles táctiles abajo · También puedes usar WASD o las flechas, espacio para saltar y Shift para turbo.</p></div></div></main>
+<div id="controls">
+ <div class="pad">
+  <button class="ctrl" id="steer">▲</button><button class="ctrl left" id="left">◀</button><button class="ctrl right" id="right">▶</button>
+ </div>
+ <div class="actions"><button class="ctrl" id="jump">SALTO</button><button class="ctrl" id="boost">TURBO</button></div>
+</div>
+<footer>Prototipo 2D · Juega en horizontal para tener más espacio</footer>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),overlay=document.getElementById('overlay'),scoreEl=document.getElementById('score');
+let W=900,H=520,scale=1,running=false,blue=0,orange=0,last=0,keys={},touch={},messageTimer=0;
+const car={x:230,y:260,a:0,v:0,r:19,jump:0,jv:0,boost:100,color:'#39bfff'};
+const bot={x:670,y:260,a:Math.PI,v:0,r:19,color:'#ff9c43'};
+const ball={x:450,y:260,vx:0,vy:0,r:13};
+function resize(){const rect=canvas.getBoundingClientRect();const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,rect.width*dpr);canvas.height=Math.max(1,rect.height*dpr);W=canvas.width;H=canvas.height;ctx.setTransform(1,0,0,1,0,0)}
+new ResizeObserver(resize).observe(canvas);resize();
+function down(id){touch[id]=true;document.getElementById(id)?.classList.add('active')}
+function up(id){touch[id]=false;document.getElementById(id)?.classList.remove('active')}
+['steer','left','right','jump','boost'].forEach(id=>{let el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventDefault();down(id)});['pointerup','pointercancel','pointerleave'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();up(id)}))});
+window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase()))e.preventDefault()});
+window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function active(...ids){return ids.some(id=>touch[id])}
+function resetPositions(){car.x=W*.27;car.y=H*.5;car.a=0;car.v=0;car.jump=0;bot.x=W*.73;bot.y=H*.5;bot.a=Math.PI;bot.v=0;ball.x=W*.5;ball.y=H*.5;ball.vx=ball.vy=0}
+function start(){blue=orange=0;scoreEl.textContent='0 — 0';resetPositions();running=true;overlay.style.display='none';overlay.querySelector('h1').innerHTML='JARVIS <span style="color:#58ceff">ROCKET ARENA</span>';overlay.querySelector('p').textContent='Un primer prototipo jugable de fútbol con coches. Conduce, salta y usa el turbo para marcar.';startButton.textContent='EMPEZAR PARTIDO'}
+const startButton=document.getElementById('start');
+startButton.addEventListener('click', start);
+startButton.addEventListener('pointerup', (e)=>{ e.preventDefault(); start(); });
+startButton.addEventListener('touchend', (e)=>{ e.preventDefault(); start(); }, {passive:false});
+function goal(team){if(team==='blue')blue++;else orange++;scoreEl.textContent=blue+' — '+orange;messageTimer=1.5;if(blue>=3||orange>=3){running=false;overlay.style.display='flex';overlay.querySelector('h1').textContent=blue>orange?'¡VICTORIA!':'¡PARTIDO TERMINADO!';overlay.querySelector('p').textContent=blue>orange?'Has ganado el partido. ¡Buen gol!':'Esta vez gana el rival. ¡Prueba otra vez!';document.getElementById('start').textContent='JUGAR OTRA VEZ'}else resetPositions()}
+function collide(c){let dx=ball.x-c.x,dy=ball.y-c.y,d=Math.hypot(dx,dy),min=c.r+ball.r;if(d<min&&d>0){let nx=dx/d,ny=dy/d;let overlap=min-d;ball.x+=nx*overlap;ball.y+=ny*overlap;let impact=Math.max(2,Math.abs(c.v)*.8+2);ball.vx+=nx*impact+Math.cos(c.a)*Math.max(0,c.v)*.45;ball.vy+=ny*impact+Math.sin(c.a)*Math.max(0,c.v)*.45}}
+function update(dt){
+ const forward=active('steer')||keys['w']||keys['arrowup'],back=keys['s']||keys['arrowdown'],l=active('left')||keys['a']||keys['arrowleft'],r=active('right')||keys['d']||keys['arrowright'];
+ if(l)car.a-=3.2*dt*(.45+Math.min(1,Math.abs(car.v)/3));if(r)car.a+=3.2*dt*(.45+Math.min(1,Math.abs(car.v)/3));
+ if(forward)car.v+=470*dt;else if(back)car.v-=300*dt;else car.v*=Math.pow(.985,dt*60);
+ car.v=Math.max(-190,Math.min(340,car.v));
+ const boosting=(active('boost')||keys['shift'])&&car.boost>0&&forward;if(boosting){car.v+=260*dt;car.boost=Math.max(0,car.boost-36*dt)}else car.boost=Math.min(100,car.boost+14*dt);
+ if((active('jump')||keys[' '])&&car.jump===0){car.jv=330;car.jump=.001}
+ if(car.jump>0){car.jump+=dt;car.jv-=780*dt;if(car.jump>0.42){car.jump=0;car.jv=0}}
+ car.x+=Math.cos(car.a)*car.v*dt;car.y+=Math.sin(car.a)*car.v*dt;
+ const margin=28;car.x=Math.max(margin,Math.min(W-margin,car.x));car.y=Math.max(margin,Math.min(H-margin,car.y));
+ // Rival AI: approaches the ball and nudges it toward the player's goal.
+ const targetX=ball.x,targetY=ball.y;let desired=Math.atan2(targetY-bot.y,targetX-bot.x);let diff=Math.atan2(Math.sin(desired-bot.a),Math.cos(desired-bot.a));bot.a+=Math.max(-2.2*dt,Math.min(2.2*dt,diff));bot.v+=(Math.abs(diff)<1.1?180:60)*dt;bot.v=Math.min(190,bot.v);bot.x+=Math.cos(bot.a)*bot.v*dt;bot.y+=Math.sin(bot.a)*bot.v*dt;bot.x=Math.max(28,Math.min(W-28,bot.x));bot.y=Math.max(28,Math.min(H-28,bot.y));
+ collide(car);collide(bot);
+ ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;ball.vx*=Math.pow(.992,dt*60);ball.vy*=Math.pow(.992,dt*60);
+ if(ball.y<ball.r+12){ball.y=ball.r+12;ball.vy=Math.abs(ball.vy)*.8}if(ball.y>H-ball.r-12){ball.y=H-ball.r-12;ball.vy=-Math.abs(ball.vy)*.8}
+ const goalTop=H*.36,goalBottom=H*.64;
+ if(ball.x<ball.r+12){if(ball.y>goalTop&&ball.y<goalBottom){goal('orange');return}else{ball.x=ball.r+12;ball.vx=Math.abs(ball.vx)*.8}}
+ if(ball.x>W-ball.r-12){if(ball.y>goalTop&&ball.y<goalBottom){goal('blue');return}else{ball.x=W-ball.r-12;ball.vx=-Math.abs(ball.vx)*.8}}
+ if(messageTimer>0)messageTimer-=dt;
+}
+function drawCar(c,label){
+ ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.a);
+ ctx.fillStyle='#06121d88';ctx.beginPath();ctx.ellipse(1,4,22,14,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#0a1724';ctx.fillRect(-13,-16,10,5);ctx.fillRect(7,-16,10,5);ctx.fillRect(-13,11,10,5);ctx.fillRect(7,11,10,5);
+ ctx.fillStyle=c.color;ctx.beginPath();ctx.roundRect(-20,-12,40,24,7);ctx.fill();
+ ctx.fillStyle='#c9f3ff';ctx.beginPath();ctx.roundRect(-5,-9,15,18,4);ctx.fill();
+ ctx.fillStyle='#fff';ctx.fillRect(14,-7,4,4);ctx.fillRect(14,3,4,4);
+ ctx.restore();
+ ctx.fillStyle='#fff';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillText(label,c.x,c.y-27);
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#0b6244';ctx.fillRect(0,0,W,H);
+ // pitch stripes
+ for(let i=0;i<10;i++){ctx.fillStyle=i%2?'#ffffff08':'#00000008';ctx.fillRect(i*W/10,0,W/10,H)}
+ ctx.strokeStyle='#d9fff0aa';ctx.lineWidth=2;ctx.strokeRect(12,12,W-24,H-24);
+ ctx.beginPath();ctx.moveTo(W/2,12);ctx.lineTo(W/2,H-12);ctx.stroke();ctx.beginPath();ctx.arc(W/2,H/2,H*.14,0,Math.PI*2);ctx.stroke();
+ ctx.strokeRect(12,H*.3,W*.13,H*.4);ctx.strokeRect(W*.87,H*.3,W*.13,H*.4);
+ ctx.fillStyle='#268dce';ctx.fillRect(0,H*.36,13,H*.28);ctx.fillStyle='#e58b36';ctx.fillRect(W-13,H*.36,13,H*.28);
+ // boost meter
+ ctx.fillStyle='#061a2a99';ctx.fillRect(20,H-34,150,13);ctx.fillStyle='#ffc34f';ctx.fillRect(20,H-34,150*car.boost/100,13);ctx.strokeStyle='#fff8';ctx.strokeRect(20,H-34,150,13);
+ drawCar(car,'TÚ');drawCar(bot,'RIVAL');
+ ctx.fillStyle='#f8fbff';ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#17324a';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#183c59';ctx.beginPath();ctx.arc(ball.x,ball.y,4,0,Math.PI*2);ctx.fill();
+ if(messageTimer>0){ctx.fillStyle='#fff';ctx.font='900 30px system-ui';ctx.textAlign='center';ctx.fillText('¡GOL!',W/2,H*.22)}
+}
+function loop(t){let dt=Math.min(.032,(t-last)/1000||0);last=t;if(running)update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
